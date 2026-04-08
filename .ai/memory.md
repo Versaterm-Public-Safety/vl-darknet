@@ -1,63 +1,108 @@
-# [Project Name]
+# Visual Labs Darknet (vl-darknet)
 
-> [TODO: One-sentence description of what this project does]
+> Fork of AlexeyAB/darknet (YOLOv4/v3/v2) with Visual Labs modifications for video-based object detection in the FastRedaction pipeline.
 
 ## Tech Stack
 
-**Backend** (`[TODO: path]`):
-- [TODO: Framework, language, ORM, database, etc.]
+**Core** (`src/`):
+- C (primary), C++ (OpenCV/DLL interfaces), CUDA (GPU kernels)
+- Build systems: Makefile (Linux), CMake (cross-platform), MSBuild/vcxproj (Windows), PowerShell `build.ps1`
+- Dependencies: CUDA, cuDNN, OpenCV (2/3/4), pthreads, stb_image
 
-**Frontend** (`[TODO: path]`):
-- [TODO: Framework, language, styling, state management, etc.]
+**Python bindings** (root):
+- `darknet.py` (ctypes wrapper for `libdarknet.so` / `darknet.dll`)
+- `darknet_video.py` (VL-modified: ffmpeg via imageio, letterbox cropping)
+- `darknet_images.py` (batch image inference)
 
 **Infrastructure**:
-- [TODO: Deployment, CI/CD, containerization, etc.]
+- CI: GitHub Actions (`.github/workflows/ccpp.yml`) — Linux/macOS/Windows matrix with Make, CMake, vcpkg
+- CI: CircleCI (`.circleci/config.yml`) — Docker-based CUDA builds
+- Platforms: Linux (primary), Windows (MSVC/MinGW), macOS
 
 ## Commands
 
 ```bash
-# Start local development
-# [TODO]
+# Build (Linux, GPU + cuDNN + OpenCV)
+make GPU=1 CUDNN=1 OPENCV=1 LIBSO=1 -j 8
 
-# Run backend tests
-# [TODO]
+# Build (CPU only, no OpenCV)
+make GPU=0 CUDNN=0 OPENCV=0 -j 8
 
-# Run frontend tests
-# [TODO]
+# Build (CMake, cross-platform)
+mkdir build_release && cd build_release
+cmake .. -DENABLE_CUDA=ON -DENABLE_CUDNN=ON -DENABLE_OPENCV=ON
+cmake --build . --config Release
 
-# Run linting
-# [TODO]
+# Build (Windows PowerShell)
+./build.ps1 -EnableCUDA -EnableCUDNN -EnableOPENCV
 
-# Run type checking
-# [TODO]
+# Train a detector
+./darknet detector train <data.cfg> <model.cfg> <pretrained.weights> -map
+
+# Detect on image
+./darknet detect <model.cfg> <weights> <image>
+
+# Detect on video (Python, VL-modified)
+python darknet_video.py --input <video> --config_file <cfg> --data_file <data> --weights <weights>
+
+# Detect on images (Python)
+python darknet_images.py --input <path> --config_file <cfg> --data_file <data> --weights <weights>
 ```
-
-## URLs (local dev)
-
-- [TODO: e.g., Frontend: http://localhost:3000]
-- [TODO: e.g., API: http://localhost:8000]
-- [TODO: e.g., API docs: http://localhost:8000/docs]
 
 ## Directory Structure
 
 ```
-[TODO: Map your project's directory structure]
+vl-darknet/
+├── src/                    # C/C++/CUDA source files (~130 files)
+│   ├── darknet.c           # Main CLI entry point (command dispatch)
+│   ├── detector.c          # Train/test/validate detector workflows
+│   ├── demo.c              # Real-time video demo (OpenCV capture + threaded inference)
+│   ├── network.c/h         # Network struct, forward/backward pass
+│   ├── parser.c/h          # .cfg file parser → network construction
+│   ├── data.c/h            # Training data loading (images + labels)
+│   ├── image.c/h           # Image manipulation (resize, letterbox, draw)
+│   ├── image_opencv.cpp    # OpenCV integration (capture, display, encode)
+│   ├── http_stream.cpp     # MJPEG streaming server + JSON result server
+│   ├── yolo_v2_class.cpp   # C++ Detector class (DLL/SO API)
+│   ├── yolo_layer.c/h      # YOLO detection layer (v3/v4)
+│   ├── region_layer.c/h    # Region detection layer (v2)
+│   ├── convolutional_layer.c/h  # Convolutional layer
+│   ├── *_kernels.cu        # CUDA GPU kernel implementations
+│   └── box.c/h             # Bounding box math (IoU, NMS, GIoU)
+├── include/
+│   ├── darknet.h           # Public C API header
+│   └── yolo_v2_class.hpp   # Public C++ API header (Detector class)
+├── cfg/                    # Network architecture configs (symlink: build/darknet/x64/cfg/)
+├── data/                   # Labels, names files, sample images
+├── 3rdparty/               # Bundled dependencies (pthreads, stb_image)
+├── build/
+│   └── darknet/            # MSVC project files, Windows configs
+├── scripts/                # Setup/deploy scripts (CUDA install, etc.)
+├── darknet_video.py        # VL-modified video inference (ffmpeg + letterbox)
+├── darknet_images.py       # Batch image inference
+├── Makefile                # Linux/macOS build
+├── CMakeLists.txt          # Cross-platform CMake build
+├── build.ps1               # Windows PowerShell build script
+└── .github/workflows/      # CI pipelines
 ```
 
 ## Architecture Patterns
 
-[TODO: Describe your key architecture patterns. Examples:]
-<!--
-- Route -> Service -> Model (never skip the service layer)
-- JWT auth with short-lived access tokens + refresh tokens
-- Frontend: Zustand for auth state, TanStack Query for server state
--->
+- **CLI command dispatch**: `darknet.c:main()` → subcommand functions (`run_detector`, `run_classifier`, etc.)
+- **Config-driven networks**: `.cfg` text files parsed by `parser.c` to construct `network` struct with `layer` array
+- **Layer abstraction**: Each layer type (convolutional, YOLO, route, shortcut, etc.) has `make_*_layer`, `forward_*_layer`, `backward_*_layer` functions
+- **GPU acceleration**: CPU functions have CUDA kernel counterparts (`*_kernels.cu`), toggled by `GPU` compile flag
+- **Shared library API**: `libdarknet.so` / `darknet.dll` exports C functions; `yolo_v2_class.cpp` wraps them in a C++ `Detector` class
+- **Python binding**: `darknet.py` uses ctypes to load the shared library and expose `load_network`, `detect_image`, etc.
+- **Visual Labs customization**: `darknet_video.py` modified to use ffmpeg (via imageio) and letterbox cropping to match FastRedaction pipeline
 
 ## Conventions
 
 - **Commits**: Conventional commits (`feat:`, `fix:`, `chore:`)
 - **Plans**: Save to `.ai/plans/YYYY-MM-DD-<feature-name>.md`
-- [TODO: Add language-specific conventions, e.g., snake_case for Python, camelCase for TypeScript]
+- **C style**: C99, snake_case functions/variables, layer-per-file pattern
+- **Naming**: `make_<type>_layer()`, `forward_<type>_layer()`, `backward_<type>_layer()`
+- **Compile flags**: Feature toggles via preprocessor (`GPU`, `CUDNN`, `OPENCV`, `CUDNN_HALF`)
 
 ## Key Specs
 
